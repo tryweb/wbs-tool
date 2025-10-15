@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WBS 進度視覺化與差異比對工具</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f4f7f9;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            color: #2c3e50;
+            border-bottom: 2px solid #e0e0e0;
+            padding-bottom: 10px;
+            margin-top: 0;
+        }
+        
+        .file-inputs-container {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            border-radius: 6px;
+        }
+        .file-inputs-container > div {
+            flex: 1;
+        }
+        .file-inputs-container label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        .file-input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        
+        #wbs-container ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+
+        #wbs-container li {
+            margin: 5px 0;
+            border-radius: 4px;
+            background-color: #f8f9fa;
+            border: 1px solid #e9ecef;
+            padding: 0; 
+            overflow: hidden;
+            transition: background-color 0.3s;
+        }
+        
+        .task-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px;
+            min-height: 24px;
+        }
+
+        .task-details {
+            display: flex;
+            align-items: center;
+            flex-grow: 1;
+            min-width: 0;
+        }
+        
+        .toggle {
+            cursor: pointer;
+            font-size: 1.2em;
+            margin-right: 8px;
+            color: #007bff;
+            width: 20px;
+            display: inline-block;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .toggle.leaf {
+            color: #ccc;
+            cursor: default;
+        }
+
+        .wbs-code {
+            font-weight: bold;
+            color: #555;
+            margin-right: 15px;
+            flex-shrink: 0;
+        }
+        
+        .description {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .progress-bar-container {
+            position: relative;
+            width: 250px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            height: 20px;
+            overflow: hidden;
+            flex-shrink: 0;
+            margin-left: 15px;
+        }
+
+        .progress-bar {
+            background-color: #28a745;
+            height: 100%;
+            width: 0;
+            transition: width 0.4s ease-in-out;
+            border-radius: 4px 0 0 4px;
+        }
+        
+        .progress-text {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            font-weight: bold;
+            color: #333;
+            line-height: 20px;
+            font-size: 0.9em;
+        }
+        
+        .original-progress {
+            font-size: 0.8em;
+            color: #888;
+            margin-left: 5px;
+        }
+
+        .collapsed > ul {
+            display: none;
+        }
+        
+        /* Highlight Styles */
+        .highlight-added { background-color: #e6ffed; border-left: 3px solid #28a745; }
+        .highlight-changed { background-color: #e7f5ff; border-left: 3px solid #007bff; }
+        .highlight-removed { background-color: #fff5f5; border-left: 3px solid #dc3545; }
+
+
+        #comparison-results {
+            margin-top: 30px;
+            padding: 20px;
+            border-top: 2px solid #e0e0e0;
+        }
+        #comparison-results h2 {
+            margin-top: 0;
+        }
+        #comparison-results h3 {
+            color: #2c3e50;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 5px;
+        }
+        #comparison-results ul {
+            list-style-type: none;
+            padding-left: 0;
+        }
+        #comparison-results li {
+            padding: 5px 10px;
+            border-radius: 4px;
+            margin-bottom: 4px;
+        }
+        .change-increased { background-color: #e6ffed; }
+        .change-decreased { background-color: #fff0f1; }
+        .change-added { background-color: #e6ffed; }
+        .change-removed { background-color: #fff5f5; }
+        .arrow { font-weight: bold; margin: 0 5px; }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>WBS 進度視覺化與差異比對工具</h1>
+        <p>請依序選擇基準（舊）與比較（新）的 TSV 或 TXT 檔案。上傳第二個檔案後將自動進行比對，並以比較檔案的內容呈現 WBS 樹狀圖。</p>
+        
+        <div class="file-inputs-container">
+            <div>
+                <label for="file-input-base">基準檔案 (舊)</label>
+                <input type="file" id="file-input-base" class="file-input" accept=".txt,.tsv">
+            </div>
+            <div>
+                <label for="file-input-compare">比較檔案 (新)</label>
+                <input type="file" id="file-input-compare" class="file-input" accept=".txt,.tsv">
+            </div>
+        </div>
+
+        <div id="wbs-container"></div>
+        <div id="comparison-results"></div>
+    </div>
+
+    <script>
+        let baseFile = null;
+        let compareFile = null;
+        const wbsContainer = document.getElementById('wbs-container');
+
+        document.getElementById('file-input-base').addEventListener('change', (e) => handleFileSelect(e, 'base'));
+        document.getElementById('file-input-compare').addEventListener('change', (e) => handleFileSelect(e, 'compare'));
+
+        // 將事件監聽器移至全域範圍，只綁定一次
+        wbsContainer.addEventListener('click', function(e) {
+            const toggle = e.target.closest('.toggle');
+            if (toggle && !toggle.classList.contains('leaf')) {
+                const parentLi = toggle.closest('li');
+                parentLi.classList.toggle('collapsed');
+                toggle.textContent = parentLi.classList.contains('collapsed') ? '▶' : '▼';
+            }
+        });
+
+        function handleFileSelect(event, type) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const data = parseWBSData(text);
+                const fileInfo = { name: file.name, data: data };
+                
+                if (type === 'base') {
+                    baseFile = fileInfo;
+                     if (!compareFile) {
+                        const tree = buildTree(baseFile.data);
+                        calculateTreeProgress(tree);
+                        renderTree(tree, wbsContainer);
+                    }
+                } else { // 'compare'
+                    compareFile = fileInfo;
+                }
+
+                if (baseFile && compareFile) {
+                    runComparison();
+                }
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        function parseFilename(filename) {
+            const match = filename.match(/export_(\d{8})-(\d+)\.txt/);
+            if (!match) return null;
+            return {
+                date: match[1], // "20250925"
+                seq: parseInt(match[2], 10) // 1
+            };
+        }
+
+        function runComparison() {
+            const baseInfo = parseFilename(baseFile.name);
+            const compareInfo = parseFilename(compareFile.name);
+
+            let oldFile, newFile;
+
+            // 根據檔名決定新舊,若檔名不符格式則依上傳順序
+            if (baseInfo && compareInfo && (baseInfo.date > compareInfo.date || (baseInfo.date === compareInfo.date && baseInfo.seq > compareInfo.seq))) {
+                [oldFile, newFile] = [compareFile, baseFile]; // Swap
+            } else {
+                [oldFile, newFile] = [baseFile, compareFile];
+            }
+            
+            // 建立樹狀結構並計算進度
+            const oldTree = buildTree(oldFile.data);
+            calculateTreeProgress(oldTree);
+            const newTree = buildTree(newFile.data);
+            calculateTreeProgress(newTree);
+            
+            // 建立包含計算後進度的 Map
+            const oldMap = new Map();
+            const newMap = new Map();
+            
+            function addToMap(nodes, map) {
+                nodes.forEach(node => {
+                    map.set(node.wbs, { 
+                        wbs: node.wbs, 
+                        description: node.description, 
+                        progress: node.calculatedProgress 
+                    });
+                    if (node.children && node.children.length > 0) {
+                        addToMap(node.children, map);
+                    }
+                });
+            }
+            
+            addToMap(oldTree, oldMap);
+            addToMap(newTree, newMap);
+
+            const changes = {
+                increased: [],
+                decreased: [],
+                added: [],
+                removed: []
+            };
+            
+            const allKeys = new Set([...oldMap.keys(), ...newMap.keys()]);
+
+            allKeys.forEach(key => {
+                const oldItem = oldMap.get(key);
+                const newItem = newMap.get(key);
+
+                if (oldItem && newItem) {
+                    if (newItem.progress > oldItem.progress) {
+                        changes.increased.push({ ...newItem, oldProgress: oldItem.progress });
+                    } else if (newItem.progress < oldItem.progress) {
+                        changes.decreased.push({ ...newItem, oldProgress: oldItem.progress });
+                    }
+                } else if (!oldItem && newItem) {
+                    changes.added.push(newItem);
+                } else if (oldItem && !newItem) {
+                    changes.removed.push(oldItem);
+                }
+            });
+            
+            renderComparison(changes, oldFile.name, newFile.name);
+            renderTree(newTree, wbsContainer, changes);
+        }
+		
+        function renderComparison(changes, oldName, newName) {
+            const container = document.getElementById('comparison-results');
+            let html = `<h2>差異報告</h2><p>比較基準: <strong>${oldName}</strong> vs <strong>${newName}</strong></p>`;
+
+            const renderList = (title, items, type) => {
+                if (items.length === 0) return '';
+                let listHtml = `<h3>${title} (${items.length})</h3><ul>`;
+                items.forEach(item => {
+                    let progressInfo = '';
+                    // ===== 修改開始 =====
+                    if (type === 'increased' || type === 'decreased') {
+                        progressInfo = `<span class="arrow">${item.oldProgress.toFixed(2)}% →</span> <strong>${item.progress.toFixed(2)}%</strong>`;
+                    } else {
+                        progressInfo = `${item.progress.toFixed(2)}%`;
+                    }
+                    // ===== 修改結束 =====
+                    listHtml += `<li class="change-${type}"><strong>${item.wbs}</strong> ${item.description} - ${progressInfo}</li>`;
+                });
+                listHtml += '</ul>';
+                return listHtml;
+            };
+
+            html += renderList('進度增加', changes.increased, 'increased');
+            html += renderList('進度減少', changes.decreased, 'decreased');
+            html += renderList('新增項目', changes.added, 'added');
+            html += renderList('移除項目', changes.removed, 'removed');
+
+            container.innerHTML = html;
+        }
+        
+        function parseWBSData(text) {
+            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '').slice(2);
+            const data = [];
+            for (const line of lines) {
+                const parts = line.split('\t');
+                if (parts.length < 7) continue;
+                const wbs = parts[0].trim();
+                const description = parts[3].trim();
+                const progressString = parts[6].trim();
+                if (!wbs || !description || !progressString || !progressString.includes('%')) continue;
+                const progress = parseFloat(progressString.replace('%', '')) || 0;
+                data.push({ wbs, description, progress });
+            }
+            return data;
+        }
+
+        function buildTree(data) {
+            const items = new Map();
+            // 索引所有節點
+            data.forEach(d => items.set(d.wbs, { ...d, children: [] }));
+
+            const roots = [];
+            // 連接父子節點
+            items.forEach(item => {
+                const parentId = item.wbs.substring(0, item.wbs.lastIndexOf('.'));
+                if (parentId && items.has(parentId)) {
+                    items.get(parentId).children.push(item);
+                } else {
+                    roots.push(item);
+                }
+            });
+            return roots;
+        }
+
+        function calculateTreeProgress(nodes) {
+            nodes.forEach(node => calculateNodeProgress(node));
+        }
+
+        function calculateNodeProgress(node) {
+            if (!node.children || node.children.length === 0) {
+                node.calculatedProgress = node.progress;
+                return { totalProgress: node.progress, leafCount: 1 };
+            }
+            let totalProgressSum = 0;
+            let totalLeafCount = 0;
+            node.children.forEach(child => {
+                const result = calculateNodeProgress(child);
+                totalProgressSum += result.totalProgress;
+                totalLeafCount += result.leafCount;
+            });
+            node.calculatedProgress = totalLeafCount > 0 ? totalProgressSum / totalLeafCount : 0;
+            return { totalProgress: totalProgressSum, leafCount: totalLeafCount };
+        }
+
+        function renderTree(nodes, container, changes = null) {
+            container.innerHTML = ''; 
+            const ul = document.createElement('ul');
+            nodes.forEach(node => {
+                const li = createNodeElement(node, 0, changes);
+                ul.appendChild(li);
+            });
+            container.appendChild(ul);
+        }
+        
+        function createNodeElement(node, depth, changes) {
+            const li = document.createElement('li');
+            li.classList.add('collapsed'); 
+
+            if (changes) {
+                if (changes.added.some(item => item.wbs === node.wbs)) li.classList.add('highlight-added');
+                else if (changes.increased.some(item => item.wbs === node.wbs) || changes.decreased.some(item => item.wbs === node.wbs)) {
+                    li.classList.add('highlight-changed');
+                }
+            }
+
+            const hasChildren = node.children && node.children.length > 0;
+            const progress = node.calculatedProgress.toFixed(2);
+            const indentation = depth * 25;
+
+            li.innerHTML = `
+                <div class="task-row">
+                    <div class="task-details" style="padding-left: ${indentation}px;">
+                        <span class="toggle">${hasChildren ? '▶' : '•'}</span>
+                        <span class="wbs-code">${node.wbs}</span>
+                        <span class="description">${node.description}</span>
+                    </div>
+                    <div class="progress-bar-container">
+                         <div class="progress-text">
+                            ${progress}%
+                            ${hasChildren ? '<span class="original-progress">(平均)</span>' : ''}
+                         </div>
+                         <div class="progress-bar" style="width: ${progress}%;"></div>
+                    </div>
+                </div>
+            `;
+            
+            if (!hasChildren) li.querySelector('.toggle').classList.add('leaf');
+
+            if (hasChildren) {
+                const childrenUl = document.createElement('ul');
+                node.children.forEach(child => {
+                    childrenUl.appendChild(createNodeElement(child, depth + 1, changes));
+                });
+                li.appendChild(childrenUl);
+            }
+            return li;
+        }
+    </script>
+</body>
+</html>
